@@ -2,7 +2,7 @@ import * as readline from 'readline';
 import { PlatformId } from '../core/finding';
 
 export const PLATFORM_SELECTION_REQUIRED =
-  'Error: Deployment platform is ambiguous or unknown. Use --platform vercel or --platform railway.';
+  'Error: Deployment platform is ambiguous or unknown. Use --platform vercel or --platform railway or --platform render.';
 
 export interface PromptAdapter {
   selectPlatform(): Promise<PlatformId>;
@@ -23,11 +23,13 @@ export class TerminalPromptAdapter implements PromptAdapter {
     });
     return new Promise<PlatformId>((resolve) => {
       rl.question(
-        'Select deployment target platform [1 = vercel, 2 = railway] (default: vercel): ',
+        'Select deployment target platform [1 = vercel, 2 = railway, 3 = render] (default: vercel): ',
         (answer) => {
           rl.close();
           const trimmed = answer.trim().toLowerCase();
-          if (trimmed === '2' || trimmed === 'railway') {
+          if (trimmed === '3' || trimmed === 'render') {
+            resolve('render');
+          } else if (trimmed === '2' || trimmed === 'railway') {
             resolve('railway');
           } else {
             resolve('vercel');
@@ -65,11 +67,13 @@ export function resolveTargetPlatform(params: {
 }): PlatformId | null {
   if (params.explicitPlatform) {
     const norm = params.explicitPlatform.trim().toLowerCase();
-    if (norm === 'vercel' || norm === 'railway') {
+    if (norm === 'vercel' || norm === 'railway' || norm === 'render') {
       return norm;
     }
     throw new Error(
-      `Unsupported deployment platform '${params.explicitPlatform}'. Supported platforms in v1.0.0: vercel, railway.`,
+      'Unsupported deployment platform ' +
+        params.explicitPlatform +
+        '. Supported platforms: vercel, railway, render.',
     );
   }
 

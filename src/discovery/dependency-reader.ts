@@ -15,6 +15,7 @@ export interface DependencyDiscoveryResult {
 export function discoverDependencies(
   rootDir: string,
   allFiles: string[],
+  read = readTextFileSafe,
 ): DependencyDiscoveryResult {
   const managersByLockfile = new Map<string, PackageManagerType>([
     ['package-lock.json', 'npm'],
@@ -46,7 +47,7 @@ export function discoverDependencies(
   let rootPackageJson: ServicePackageInfo | undefined;
 
   for (const pkgFile of packageJsonFiles) {
-    const readRes = readTextFileSafe(rootDir, pkgFile);
+    const readRes = read(rootDir, pkgFile);
     if (readRes.content === null) continue;
 
     const validated = validateJsonSafe(readRes.content, pkgFile);

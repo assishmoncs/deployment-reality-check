@@ -30,10 +30,13 @@ export function executeExplainCommand(options: ExplainCommandOptions): ExplainCo
   let selectedPlatform: PlatformId | undefined;
   if (options.platform) {
     const norm = options.platform.trim().toLowerCase();
-    if (norm !== 'vercel' && norm !== 'railway') {
+    if (norm !== 'vercel' && norm !== 'railway' && norm !== 'render') {
       return {
         exitCode: 2,
-        output: `Error: Unsupported platform '${options.platform}'. Supported platforms: vercel, railway.`,
+        output:
+          'Error: Unsupported platform ' +
+          options.platform +
+          '. Supported platforms: vercel, railway, render.',
       };
     }
     selectedPlatform = norm;
@@ -81,7 +84,7 @@ export function executeExplainCommand(options: ExplainCommandOptions): ExplainCo
   lines.push('');
 
   lines.push(s.bold('Automatic fix capability:'));
-  if (def.autofixEligible) {
+  if (def.autofixEligible && selectedPlatform !== 'render') {
     lines.push(`  ${s.green('✓ Eligible for drc fix')} (Safety tier: ${def.fixSafety})`);
   } else {
     lines.push(
@@ -90,12 +93,14 @@ export function executeExplainCommand(options: ExplainCommandOptions): ExplainCo
   }
   lines.push('');
 
-  const platformsToShow: PlatformId[] = selectedPlatform
-    ? [selectedPlatform]
-    : ['vercel', 'railway'];
+  const platformsToShow: PlatformId[] = selectedPlatform ? [selectedPlatform] : def.platforms;
   lines.push(s.bold('Platform-specific notes & documentation:'));
   for (const p of platformsToShow) {
     const adapter = getPlatformAdapter(p);
+    if (!def.platforms.includes(p)) {
+      lines.push('  • ' + adapter.capabilities.displayName + ' does not run this rule.');
+      continue;
+    }
     lines.push(`  • ${s.cyan(adapter.capabilities.displayName)}: ${def.PlatformNotes[p]}`);
     lines.push(
       `    Docs: ${def.docsUrls[p]} (Last reviewed: ${adapter.capabilities.lastReviewedDate})`,

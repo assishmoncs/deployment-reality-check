@@ -14,6 +14,93 @@ export interface PatchApplicationResult {
   reason?: string;
 }
 
+/** Compose independently approved source edits and write each file once. */
+export function applyApprovedPatches(
+  rootDir: string,
+  patches: ProposedPatch[],
+): PatchApplicationResult[] {
+  const groups = new Map<string, ProposedPatch[]>();
+  for (const patch of patches) {
+    const group = groups.get(patch.targetFile) ?? [];
+    group.push(patch);
+    groups.set(patch.targetFile, group);
+  }
+  return Array.from(groups.values(), (group) => {
+    const first = group[0]!;
+    function conflict(reason: string): PatchApplicationResult {
+      return {
+        patchId: first.id,
+        targetFile: first.targetFile,
+        status: 'conflict-aborted',
+        reason,
+      };
+    }
+    const original = first.originalContent;
+    let legacyResult = original;
+    const edits: NonNullable<ProposedPatch['edit']>[] = [];
+    for (const patch of group) {
+      if (patch.edit) {
+        const { start, end, text } = patch.edit;
+        if (
+          patch.originalContent !== original ||
+          start < 0 ||
+          end <= start ||
+          end > original.length ||
+          original.slice(start, end) !== text
+        ) {
+          return conflict('Approved source edits do not share the same original file.');
+        }
+        edits.push(patch.edit);
+      } else {
+        if (patch.originalContent !== legacyResult) {
+          return conflict('An approved edit depends on an earlier edit that was skipped.');
+        }
+        legacyResult = patch.proposedContent;
+      }
+    }
+    if (original !== legacyResult) {
+      // Treat a sequential legacy patch as one replacement of its changed span.
+      let start = 0;
+      let end = original.length;
+      let replacementEnd = legacyResult.length;
+      while (start < end && start < replacementEnd && original[start] === legacyResult[start])
+        start++;
+      while (
+        end > start &&
+        replacementEnd > start &&
+        original[end - 1] === legacyResult[replacementEnd - 1]
+      ) {
+        end--;
+        replacementEnd--;
+      }
+      edits.push({
+        start,
+        end,
+        text: original.slice(start, end),
+        sourceHash: first.originalSha256,
+        replacement: legacyResult.slice(start, replacementEnd),
+      });
+    }
+    edits.sort((a, b) => a.start - b.start || a.end - b.end);
+    let cursor = 0;
+    let proposedContent = '';
+    for (const edit of edits) {
+      if (edit.start < cursor)
+        return conflict('Approved edits overlap. Apply them separately after rescanning.');
+      proposedContent += original.slice(cursor, edit.start) + edit.replacement;
+      cursor = edit.end;
+    }
+    try {
+      return applyPatchSafely(rootDir, {
+        ...first,
+        proposedContent: proposedContent + original.slice(cursor),
+      });
+    } catch {
+      return conflict('The target file could not be safely accessed.');
+    }
+  });
+}
+
 export function validateGeneratedFileContent(
   targetFile: string,
   content: string,

@@ -42,6 +42,7 @@ export function parseSimpleToml(content: string): {
 export function discoverDeploymentConfigs(
   rootDir: string,
   allFiles: string[],
+  read = readTextFileSafe,
 ): {
   configFacts: DeploymentConfigFacts;
   envFacts: EnvFilesFacts;
@@ -62,7 +63,7 @@ export function discoverDeploymentConfigs(
 
     if (base === '.env.example' || base === '.env.sample' || base === '.env.template') {
       envExampleFilesFound.push(file);
-      const readRes = readTextFileSafe(rootDir, file);
+      const readRes = read(rootDir, file);
       if (readRes.content) {
         for (const k of parseDotenvKeys(readRes.content)) {
           definedInEnvExample.add(k);
@@ -70,7 +71,7 @@ export function discoverDeploymentConfigs(
       }
     } else if (base === '.env' || base.startsWith('.env.')) {
       envFilesFound.push(file);
-      const readRes = readTextFileSafe(rootDir, file);
+      const readRes = read(rootDir, file);
       if (readRes.content) {
         for (const k of parseDotenvKeys(readRes.content)) {
           definedInEnvFiles.add(k);
@@ -81,7 +82,7 @@ export function discoverDeploymentConfigs(
     if (file === 'vercel.json' || file.endsWith('/vercel.json')) {
       configFacts.vercelJsonPath = file;
       inferredPlatforms.add('vercel');
-      const readRes = readTextFileSafe(rootDir, file);
+      const readRes = read(rootDir, file);
       if (readRes.content !== null) {
         const validated = validateJsonSafe(readRes.content, file);
         if (validated.success && validated.data) {
@@ -97,7 +98,7 @@ export function discoverDeploymentConfigs(
     if (file === 'railway.json' || file.endsWith('/railway.json')) {
       configFacts.railwayJsonPath = file;
       inferredPlatforms.add('railway');
-      const readRes = readTextFileSafe(rootDir, file);
+      const readRes = read(rootDir, file);
       if (readRes.content !== null) {
         const validated = validateJsonSafe(readRes.content, file);
         if (validated.success && validated.data) {
@@ -113,7 +114,7 @@ export function discoverDeploymentConfigs(
     if (file === 'railway.toml' || file.endsWith('/railway.toml')) {
       configFacts.railwayTomlPath = file;
       inferredPlatforms.add('railway');
-      const readRes = readTextFileSafe(rootDir, file);
+      const readRes = read(rootDir, file);
       if (readRes.content) {
         const parsed = parseSimpleToml(readRes.content);
         if (parsed.data) {
@@ -127,7 +128,7 @@ export function discoverDeploymentConfigs(
 
     if (base === 'Procfile') {
       configFacts.procfilePath = file;
-      const readRes = readTextFileSafe(rootDir, file);
+      const readRes = read(rootDir, file);
       if (readRes.content) {
         configFacts.procfileContent = readRes.content;
       }
@@ -138,7 +139,7 @@ export function discoverDeploymentConfigs(
     }
 
     if (file === 'pnpm-workspace.yaml') {
-      const readRes = readTextFileSafe(rootDir, file);
+      const readRes = read(rootDir, file);
       if (readRes.content) {
         try {
           const parsedYaml = YAML.parse(readRes.content) as { packages?: unknown } | null;
@@ -156,7 +157,7 @@ export function discoverDeploymentConfigs(
 
     if (base === 'next.config.js' || base === 'next.config.mjs' || base === 'next.config.ts') {
       configFacts.nextConfigPath = file;
-      const readRes = readTextFileSafe(rootDir, file);
+      const readRes = read(rootDir, file);
       if (readRes.content) {
         configFacts.nextConfigContent = readRes.content;
       }
@@ -164,7 +165,7 @@ export function discoverDeploymentConfigs(
 
     if (base === 'vite.config.ts' || base === 'vite.config.js' || base === 'vite.config.mjs') {
       configFacts.viteConfigPath = file;
-      const readRes = readTextFileSafe(rootDir, file);
+      const readRes = read(rootDir, file);
       if (readRes.content) {
         configFacts.viteConfigContent = readRes.content;
       }

@@ -3,7 +3,8 @@ import * as path from 'path';
 import { PlatformId } from '../core/finding';
 import { RuleEngine } from '../core/rule-engine';
 import { getAllRules } from '../core/rule-registry';
-import { discoverProject, getProjectParseErrors } from '../discovery';
+import { discoverProject, discoverService, getProjectParseErrors } from '../discovery';
+import { ProjectManifest } from '../core/project-manifest';
 import { redactSecrets } from '../utils/redactor';
 import { TerminalStyler } from '../utils/logger';
 import {
@@ -18,6 +19,7 @@ import { isValidHealthPath, runControlledStartupCheck } from '../verification/st
 
 export interface VerifyCommandOptions {
   targetDir: string;
+  service?: string;
   platform?: string;
   build?: boolean;
   startup?: boolean;
@@ -60,9 +62,13 @@ export async function executeVerifyCommand(
     };
   }
 
-  const manifest = discoverProject(resolvedPath);
+  let manifest: ProjectManifest;
   let platform: PlatformId | null;
   try {
+    manifest =
+      options.service === undefined
+        ? discoverProject(resolvedPath)
+        : discoverService(resolvedPath, options.service);
     platform = resolveTargetPlatform({
       explicitPlatform: options.platform,
       inferredPlatforms: manifest.inferredPlatforms,
@@ -93,6 +99,7 @@ export async function executeVerifyCommand(
   const lines: string[] = [];
   lines.push(s.bold('Deployment Reality Check — Verification Report'));
   lines.push(`Target: ${options.targetDir || '.'} (${platform})`);
+  if (manifest.servicePath !== undefined) lines.push('Service: ' + manifest.servicePath);
   lines.push('');
 
   // 1. Static Analysis & Config Validation
@@ -131,7 +138,7 @@ export async function executeVerifyCommand(
     }
 
     const buildReport = await runProductionBuildCheck({
-      rootDir: resolvedPath,
+      rootDir: manifest.rootDir,
       packageManager: manifest.primaryPackageManager,
       allowExec: permitted,
     });
@@ -170,7 +177,7 @@ export async function executeVerifyCommand(
     }
 
     const startupReport = await runControlledStartupCheck({
-      rootDir: resolvedPath,
+      rootDir: manifest.rootDir,
       healthPath: options.healthPath,
       packageManager: manifest.primaryPackageManager,
       allowExec: permitted,

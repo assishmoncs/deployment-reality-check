@@ -1,6 +1,6 @@
 export type Severity = 'critical' | 'warning' | 'info';
 export type Confidence = 'high' | 'medium' | 'low';
-export type PlatformId = 'vercel' | 'railway';
+export type PlatformId = 'vercel' | 'railway' | 'render';
 export type FixSafetyLevel = 'safe-auto' | 'approval-required' | 'manual-guided';
 
 export interface FindingFixMetadata {
@@ -26,6 +26,8 @@ export interface Finding {
   suggestedFix: string;
   fix: FindingFixMetadata;
   docsUrl?: string;
+  baselineState?: 'new' | 'unchanged';
+  service?: string;
 }
 
 export interface RuleDefinition {
@@ -43,8 +45,8 @@ export interface RuleDefinition {
   deploymentImpact: string;
   whenItApplies: string;
   howToResolve: string;
-  PlatformNotes: Record<PlatformId, string>;
-  docsUrls: Record<PlatformId, string>;
+  PlatformNotes: Record<'vercel' | 'railway', string> & { render?: string };
+  docsUrls: Record<'vercel' | 'railway', string> & { render?: string };
 }
 
 export const SEVERITY_ORDER: Record<Severity, number> = {

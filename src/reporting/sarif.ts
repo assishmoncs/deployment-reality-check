@@ -1,6 +1,8 @@
 import { Finding, PlatformId, RuleDefinition } from '../core/finding';
 import { getAllRuleDefinitions } from '../core/rule-registry';
 import { redactSecrets } from '../utils/redactor';
+import { ScanCoverage } from './coverage';
+import { BaselineSummary } from './baseline';
 
 function mapSeverityToSarifLevel(severity: Finding['severity']): 'error' | 'warning' | 'note' {
   switch (severity) {
@@ -19,6 +21,9 @@ export function renderSarifScanReport(params: {
   findings: Finding[];
   rules?: RuleDefinition[];
   parseErrors?: Array<{ file: string; error: string }>;
+  service?: string;
+  coverage?: ScanCoverage;
+  baseline?: BaselineSummary;
 }): string {
   const rules = params.rules ?? getAllRuleDefinitions();
 
@@ -38,8 +43,17 @@ export function renderSarifScanReport(params: {
     },
   }));
 
+  const notifications = (params.parseErrors ?? []).map(({ file, error }) => ({
+    level: 'error',
+    message: { text: file + ': ' + redactSecrets(error) },
+  }));
+  if (params.coverage?.partial) {
+    notifications.push({ level: 'warning', message: { text: 'Scan coverage is partial.' } });
+  }
+
   const results = params.findings.map((f) => ({
     ruleId: f.ruleId,
+    baselineState: f.baselineState,
     level: mapSeverityToSarifLevel(f.severity),
     message: {
       text: `${redactSecrets(f.message)} Suggested fix: ${redactSecrets(f.suggestedFix)}`,
@@ -49,7 +63,7 @@ export function renderSarifScanReport(params: {
           {
             physicalLocation: {
               artifactLocation: {
-                uri: f.file.replace(/\\/g, '/'),
+                uri: f.file.replace(/\\/g, '/').split('/').map(encodeURIComponent).join('/'),
               },
               region: {
                 startLine: f.line ?? 1,
@@ -62,6 +76,7 @@ export function renderSarifScanReport(params: {
     properties: {
       confidence: f.confidence,
       platform: f.platform,
+      service: f.service,
       category: f.category,
       evidence: redactSecrets(f.evidence),
       autofixEligible: f.fix.eligible,
@@ -83,15 +98,21 @@ export function renderSarifScanReport(params: {
           },
         },
         results,
-        ...(params.parseErrors?.length
+        ...(params.coverage || params.service || params.baseline
+          ? {
+              properties: {
+                coverage: params.coverage,
+                service: params.service,
+                baseline: params.baseline,
+              },
+            }
+          : {}),
+        ...(notifications.length
           ? {
               invocations: [
                 {
-                  executionSuccessful: false,
-                  toolExecutionNotifications: params.parseErrors.map(({ file, error }) => ({
-                    level: 'error',
-                    message: { text: `${file}: ${redactSecrets(error)}` },
-                  })),
+                  executionSuccessful: !params.parseErrors?.length,
+                  toolExecutionNotifications: notifications,
                 },
               ],
             }

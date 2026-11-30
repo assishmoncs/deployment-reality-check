@@ -1,5 +1,6 @@
 import { Finding } from '../../core/finding';
 import { DeploymentRule, RuleEvaluationContext } from '../../core/rule-engine';
+import { evaluateRenderPorts } from '../../platforms/render';
 
 export const drc005PortHostBindingRule: DeploymentRule = {
   definition: {
@@ -8,7 +9,7 @@ export const drc005PortHostBindingRule: DeploymentRule = {
     category: 'networking',
     defaultSeverity: 'critical',
     defaultConfidence: 'high',
-    platforms: ['vercel', 'railway'],
+    platforms: ['vercel', 'railway', 'render'],
     autofixEligible: true,
     fixSafety: 'approval-required',
     summary:
@@ -24,18 +25,21 @@ export const drc005PortHostBindingRule: DeploymentRule = {
     howToResolve:
       'Use `process.env.PORT || 3000` and bind to `0.0.0.0` (or omit the host argument so Node binds to all interfaces). For Vercel, export the Express app as default/module.exports.',
     PlatformNotes: {
+      render: 'Bind the web listener to 0.0.0.0 and use PORT.',
       vercel:
         'Vercel supports a default Express app export or an Express port listener in a supported entry point.',
       railway:
         'Railway injects `process.env.PORT` at runtime and routes traffic over the container network interface (`0.0.0.0`).',
     },
     docsUrls: {
+      render: 'https://render.com/docs/web-services#port-binding',
       vercel: 'https://vercel.com/docs/frameworks/backend/express',
       railway: 'https://docs.railway.com/deployments/reference',
     },
   },
 
   evaluate(ctx: RuleEvaluationContext): Finding[] {
+    if (ctx.platform === 'render') return evaluateRenderPorts(ctx, this.definition);
     const { manifest, platform, adapter } = ctx;
     const findings: Finding[] = [];
 

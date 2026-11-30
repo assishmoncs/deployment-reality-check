@@ -1,4 +1,6 @@
 import { VercelPlatformAdapter } from './vercel';
+import { RenderPlatformAdapter } from './render';
+import { PlatformId } from '../core/finding';
 import { FrameworkType, ProjectManifest } from '../core/project-manifest';
 import { PlatformAdapter, PlatformCapabilitySpec } from './adapter';
 
@@ -51,6 +53,7 @@ export class RailwayPlatformAdapter implements PlatformAdapter {
   }
 }
 
-export function getPlatformAdapter(platform: 'vercel' | 'railway'): PlatformAdapter {
+export function getPlatformAdapter(platform: PlatformId): PlatformAdapter {
+  if (platform === 'render') return new RenderPlatformAdapter();
   return platform === 'vercel' ? new VercelPlatformAdapter() : new RailwayPlatformAdapter();
 }

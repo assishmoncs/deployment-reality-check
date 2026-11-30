@@ -1,5 +1,6 @@
 import { Finding } from '../../core/finding';
 import { DeploymentRule, RuleEvaluationContext } from '../../core/rule-engine';
+import { evaluateRenderCommands } from '../../platforms/render';
 
 export const drc004BuildStartScriptsRule: DeploymentRule = {
   definition: {
@@ -8,7 +9,7 @@ export const drc004BuildStartScriptsRule: DeploymentRule = {
     category: 'runtime',
     defaultSeverity: 'critical',
     defaultConfidence: 'high',
-    platforms: ['vercel', 'railway'],
+    platforms: ['vercel', 'railway', 'render'],
     autofixEligible: true,
     fixSafety: 'safe-auto',
     summary:
@@ -24,16 +25,19 @@ export const drc004BuildStartScriptsRule: DeploymentRule = {
     howToResolve:
       'Add a clean production "build" script (e.g., "next build", "vite build", or "tsc") and a production "start" script (e.g., "node dist/index.js" or "next start") to package.json.',
     PlatformNotes: {
+      render: 'Use the production build and start commands defined for the Blueprint service.',
       vercel: 'Vercel executes "npm run build" by default for Next.js and Vite projects.',
       railway: 'Railway Nixpacks runs "npm run build" (if present) followed by "npm run start".',
     },
     docsUrls: {
+      render: 'https://render.com/docs/blueprint-spec',
       vercel: 'https://vercel.com/docs/deployments/configure-a-build',
       railway: 'https://docs.railway.com/deployments/reference',
     },
   },
 
   evaluate(ctx: RuleEvaluationContext): Finding[] {
+    if (ctx.platform === 'render') return evaluateRenderCommands(ctx, this.definition);
     const { manifest, platform, adapter } = ctx;
     const findings: Finding[] = [];
 

@@ -1,5 +1,6 @@
 import { Finding } from '../../core/finding';
 import { DeploymentRule, RuleEvaluationContext } from '../../core/rule-engine';
+import { evaluateRenderStorage } from '../../platforms/render';
 
 export const drc009LocalFileUploadsRule: DeploymentRule = {
   definition: {
@@ -8,7 +9,7 @@ export const drc009LocalFileUploadsRule: DeploymentRule = {
     category: 'persistence',
     defaultSeverity: 'critical',
     defaultConfidence: 'high',
-    platforms: ['vercel', 'railway'],
+    platforms: ['vercel', 'railway', 'render'],
     autofixEligible: false,
     fixSafety: 'manual-guided',
     summary:
@@ -24,17 +25,20 @@ export const drc009LocalFileUploadsRule: DeploymentRule = {
     howToResolve:
       'Store user uploads in object storage such as AWS S3, Cloudflare R2, Supabase Storage, or Vercel Blob (or attach a Railway Volume for single-container persistence).',
     PlatformNotes: {
+      render: 'Persist uploads under the service disk mount or use object storage.',
       vercel:
         'Use Vercel Blob, AWS S3, Cloudflare R2, or Supabase Storage with direct client uploads.',
       railway: 'Use S3-compatible object storage (or attach a Railway Volume to the upload path).',
     },
     docsUrls: {
+      render: 'https://render.com/docs/disks',
       vercel: 'https://vercel.com/docs/storage/vercel-blob',
       railway: 'https://docs.railway.com/databases/reference',
     },
   },
 
   evaluate(ctx: RuleEvaluationContext): Finding[] {
+    if (ctx.platform === 'render') return evaluateRenderStorage(ctx, this.definition);
     const { manifest, platform, adapter } = ctx;
     const findings: Finding[] = [];
 

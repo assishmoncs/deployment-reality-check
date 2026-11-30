@@ -41,9 +41,12 @@ export function renderCommandHelp(command: string): string {
 Scan a project directory for production deployment risks (read-only).
 
 Options:
-  -p, --platform <vercel|railway>           Target deployment platform
-  -f, --format <terminal|json|sarif>        Output report format (default: terminal)
+  -p, --platform <vercel|railway|render>           Target deployment platform
+  -f, --format <terminal|json|sarif|baseline> Output report format (default: terminal)
+  --baseline <file>                         Compare against reviewed findings
   --fail-on <critical|warning|info|none>    Minimum severity that returns exit code 1 (default: critical)
+  --fail-on-incomplete                      Return exit code 1 when scan coverage is partial
+  --service <name|directory>                 Scan one package within the target workspace
   --non-interactive                         Never prompt interactively
   --no-color                                Disable terminal colors
   -h, --help                                Display help for scan
@@ -54,7 +57,7 @@ Options:
 Explain a deployment rule in detail with platform guidance and documentation links.
 
 Options:
-  -p, --platform <vercel|railway>           Filter platform notes
+  -p, --platform <vercel|railway|render>           Filter platform notes
   --no-color                                Disable terminal colors
   -h, --help                                Display help for explain
 `;
@@ -64,8 +67,9 @@ Options:
 Generate proposed fixes, preview unified file diffs, and safely apply changes.
 
 Options:
-  -p, --platform <vercel|railway>           Target deployment platform
+  -p, --platform <vercel|railway|render>           Target deployment platform
   --dry-run                                 Show proposed diffs without modifying files
+  --service <name|directory>                 Fix one package within the target workspace
   -y, --yes                                 Approve all eligible patches without prompting
   --non-interactive                         Run without interactive prompts
   --no-color                                Disable terminal colors
@@ -77,9 +81,10 @@ Options:
 Re-run static analysis, validate configuration, and optionally test production builds.
 
 Options:
-  -p, --platform <vercel|railway>           Target deployment platform
+  -p, --platform <vercel|railway|render>           Target deployment platform
   --build                                   Run production build check (requires --allow-exec in non-interactive mode)
   --startup                                 Run controlled startup health check
+  --service <name|directory>                Verify one package within the target workspace
   --health-path <path>                      HTTP path for --startup (default: /)
   --allow-exec                              Explicitly permit executing project build/start scripts
   --no-exec                                 Strictly forbid executing any child processes
@@ -138,9 +143,13 @@ export async function runCli(argv: string[], io: CliIo = defaultIo): Promise<num
 
   const valueFlags = new Set(['platform']);
   const booleanFlags = new Set(['no-color']);
-  if (command !== 'explain') booleanFlags.add('non-interactive');
+  if (command !== 'explain') {
+    booleanFlags.add('non-interactive');
+    valueFlags.add('service');
+  }
   if (command === 'scan') {
-    valueFlags.add('format').add('fail-on');
+    valueFlags.add('format').add('fail-on').add('baseline');
+    booleanFlags.add('fail-on-incomplete');
   } else if (command === 'fix') {
     booleanFlags.add('dry-run').add('yes');
   } else if (command === 'verify') {
@@ -220,6 +229,9 @@ export async function runCli(argv: string[], io: CliIo = defaultIo): Promise<num
   if (command === 'scan') {
     const res = await executeScanCommand({
       targetDir: positional[0] ?? '.',
+      service: typeof flags.service === 'string' ? flags.service : undefined,
+      failOnIncomplete: Boolean(flags['fail-on-incomplete']),
+      baseline: typeof flags.baseline === 'string' ? flags.baseline : undefined,
       platform: platformFlag,
       format: (typeof flags.format === 'string'
         ? flags.format
@@ -256,6 +268,7 @@ export async function runCli(argv: string[], io: CliIo = defaultIo): Promise<num
   if (command === 'fix') {
     const res = await executeFixCommand({
       targetDir: positional[0] ?? '.',
+      service: typeof flags.service === 'string' ? flags.service : undefined,
       platform: platformFlag,
       dryRun: Boolean(flags['dry-run']),
       yes: Boolean(flags.yes),
@@ -274,6 +287,7 @@ export async function runCli(argv: string[], io: CliIo = defaultIo): Promise<num
   if (command === 'verify') {
     const res = await executeVerifyCommand({
       targetDir: positional[0] ?? '.',
+      service: typeof flags.service === 'string' ? flags.service : undefined,
       platform: platformFlag,
       build: Boolean(flags.build),
       startup: Boolean(flags.startup),

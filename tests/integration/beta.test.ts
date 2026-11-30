@@ -3,7 +3,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { runCli } from '../../src/cli';
-import { discoverProject } from '../../src/discovery';
+import { discoverProject, discoverService } from '../../src/discovery';
 import { parseSimpleToml } from '../../src/discovery/config-reader';
 
 describe('Beta deployment checks', () => {
@@ -77,6 +77,57 @@ describe('Beta deployment checks', () => {
     const manifest = discoverProject(project);
     expect(manifest.primaryPackageManager).toBe('yarn');
     expect(manifest.packageManagers).toEqual(expect.arrayContaining(['yarn', 'pnpm', 'bun']));
+  });
+
+  it('verifies only the selected service configuration, environment and scripts', async () => {
+    write('package.json', '{"private":true,"workspaces":["apps/*"],"scripts":{"build":"exit 1"}}');
+    write('apps/web/package.json', '{"name":"web","scripts":{"start":"exit 1"}}');
+    write('apps/web/.env.example', 'WEB_ONLY=\n');
+    write('apps/web/vercel.json', '{invalid');
+    write(
+      'apps/api/package.json',
+      JSON.stringify({
+        name: '@demo/api',
+        scripts: { build: 'node build.js', start: 'node server.js' },
+      }),
+    );
+    write('apps/api/railway.json', '{}');
+    write('apps/api/build.js', "require('node:fs').writeFileSync('built', 'ok');");
+    write(
+      'apps/api/server.js',
+      "require('node:http').createServer((req,res) => res.end()).listen(Number(process.env.PORT));",
+    );
+    write('apps/api/env.js', 'module.exports = [process.env.API_ONLY, process.env.WEB_ONLY];');
+    write('apps/api/.env.example', 'API_ONLY=\n');
+    write('apps/api/nested/package.json', '{}');
+    write('apps/api/nested/railway.json', '{invalid');
+    write('apps/api/nested/.env.example', 'WEB_ONLY=\n');
+    const report = await run(
+      'verify',
+      '--service',
+      '@demo/api',
+      '--build',
+      '--startup',
+      '--allow-exec',
+    );
+    expect(report.code, report.output).toBe(0);
+    expect(report.output).toContain('1 warning(s)');
+    expect(report.output).toContain('Controlled startup health check succeeded');
+    expect(fs.existsSync(path.join(project, 'apps/api/built'))).toBe(true);
+    expect((await run('verify', '--service=apps/web')).code).toBe(1);
+    write('pnpm-lock.yaml', '');
+    expect(discoverService(project, 'apps/api').primaryPackageManager).toBe('pnpm');
+    write('apps/api/yarn.lock', '');
+    expect(discoverService(project, '@demo/api').primaryPackageManager).toBe('yarn');
+  });
+
+  it('rejects missing and ambiguous service selectors before running a script', async () => {
+    write('a/package.json', '{"name":"shared"}');
+    write('b/package.json', '{"name":"shared"}');
+    for (const selector of ['shared', '../outside', 'missing']) {
+      expect((await run('verify', '--service', selector, '--build', '--allow-exec')).code).toBe(2);
+    }
+    expect((await run('verify', '--service', 'a', '--platform', 'railway')).code).toBe(0);
   });
 
   it('requires an explicit platform for conflicting config or framework signals', async () => {

@@ -49,6 +49,7 @@
     "format:check": "node scripts/format.cjs --check",
     "test": "node scripts/test.cjs",
     "test:coverage": "node scripts/coverage.cjs",
+    "test:package": "node scripts/smoke-packed.cjs",
     "prepack": "npm run build"
   },
   "dependencies": {
@@ -64,8 +65,8 @@
     "@types/babel__traverse": "^7.20.5",
     "@types/diff": "^5.0.9",
     "@types/node": "^20.14.0",
-    "@typescript-eslint/eslint-plugin": "^8.72.2",
-    "@typescript-eslint/parser": "^8.72.2",
+    "@typescript-eslint/eslint-plugin": "^8.74.0",
+    "@typescript-eslint/parser": "^8.74.0",
     "@vitest/coverage-v8": "^4.1.12",
     "eslint": "^8.57.0",
     "prettier": "^3.3.0",

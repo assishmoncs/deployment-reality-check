@@ -102,6 +102,7 @@ drc verify
 drc verify --platform vercel
 drc verify --build --allow-exec
 drc verify --no-exec
+drc verify ./examples/react-express-monorepo --service client --platform vercel --no-exec
 ```
 
 ## 9. Sample Terminal Output

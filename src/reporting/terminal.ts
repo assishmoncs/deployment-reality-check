@@ -3,6 +3,8 @@ import { FrameworkType, ProjectManifest } from '../core/project-manifest';
 import { getProjectParseErrors } from '../discovery';
 import { TerminalStyler } from '../utils/logger';
 import { redactSecrets } from '../utils/redactor';
+import { describeScanCoverage, workspaceFile } from './coverage';
+import { BaselineSummary } from './baseline';
 
 export interface ScanReportMetadata {
   version: string;
@@ -11,6 +13,7 @@ export interface ScanReportMetadata {
   manifest: ProjectManifest;
   findings: Finding[];
   passedChecksCount: number;
+  baseline?: BaselineSummary;
 }
 
 export function formatFrameworkDisplayName(
@@ -40,7 +43,7 @@ export function formatFrameworkDisplayName(
 }
 
 export function formatPlatformDisplayName(platform: PlatformId): string {
-  return platform === 'vercel' ? 'Vercel' : 'Railway';
+  return { vercel: 'Vercel', railway: 'Railway', render: 'Render' }[platform];
 }
 
 export function renderTerminalScanReport(
@@ -53,6 +56,9 @@ export function renderTerminalScanReport(
   lines.push(s.bold(`Deployment Reality Check v${meta.version}`));
   lines.push('');
   lines.push(`Scanning: ${meta.targetPath}`);
+  if (meta.manifest.servicePath !== undefined) {
+    lines.push('Service: ' + meta.manifest.servicePath);
+  }
   lines.push(
     `Framework: ${formatFrameworkDisplayName(
       meta.manifest.primaryFramework,
@@ -75,15 +81,29 @@ export function renderTerminalScanReport(
   lines.push('');
 
   const parseErrors = getProjectParseErrors(meta.manifest, meta.platform);
+  const coverage = describeScanCoverage(meta.manifest, meta.platform);
+  lines.push(
+    'Scan coverage: ' +
+      (coverage.partial ? 'partial' : 'complete') +
+      ' (' +
+      coverage.discoveredFiles +
+      ' files discovered)',
+  );
+  for (const skip of coverage.skipped) {
+    lines.push('  Skipped ' + skip.file + ' (' + skip.reason + ')');
+  }
+  lines.push('');
   if (parseErrors.length > 0) {
     lines.push(s.red('✗ Scan incomplete due to configuration/source syntax errors:'));
     for (const { file, error } of parseErrors) {
-      lines.push(`  ${file}: ${redactSecrets(error)}`);
+      lines.push(
+        '  ' + workspaceFile(meta.manifest.servicePath, file) + ': ' + redactSecrets(error),
+      );
     }
     lines.push('');
   }
 
-  if (meta.findings.length === 0 && parseErrors.length === 0) {
+  if (meta.findings.length === 0 && !coverage.partial) {
     lines.push(s.green('✓ No deployment blockers or warnings detected for this target!'));
     lines.push('');
   } else {
@@ -94,7 +114,8 @@ export function renderTerminalScanReport(
           : f.severity === 'warning'
             ? s.yellow('⚠')
             : s.blue('ℹ');
-      const headerText = `${f.ruleId} — ${f.title}`;
+      const headerText =
+        (f.baselineState ? '[' + f.baselineState + '] ' : '') + f.ruleId + ' — ' + f.title;
       const styledHeader =
         f.severity === 'critical'
           ? s.bold(s.red(headerText))
@@ -131,13 +152,24 @@ export function renderTerminalScanReport(
   if (infoCount > 0) {
     lines.push(`${infoCount} Informational`);
   }
-  if (parseErrors.length === 0) lines.push(`${meta.passedChecksCount} Passed`);
+  if (!coverage.partial) lines.push(`${meta.passedChecksCount} Passed`);
+  if (meta.baseline) {
+    lines.push(
+      'Baseline: ' +
+        meta.baseline.new +
+        ' new, ' +
+        meta.baseline.unchanged +
+        ' unchanged, ' +
+        meta.baseline.resolved +
+        ' resolved',
+    );
+  }
   lines.push('');
   if (meta.findings.some((f) => f.fix.eligible)) {
     lines.push(`Run: ${s.cyan('drc fix')}`);
   } else if (meta.findings.length > 0) {
     lines.push(`Run: ${s.cyan(`drc explain ${meta.findings[0]!.ruleId}`)}`);
-  } else if (parseErrors.length === 0) {
+  } else if (!coverage.partial) {
     lines.push(`Status: ${s.green('Ready to deploy')}`);
   }
   lines.push(divider);
