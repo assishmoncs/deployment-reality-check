@@ -80,6 +80,7 @@ Options:
   -p, --platform <vercel|railway>           Target deployment platform
   --build                                   Run production build check (requires --allow-exec in non-interactive mode)
   --startup                                 Run controlled startup health check
+  --service <name|directory>                Verify one package within the target workspace
   --health-path <path>                      HTTP path for --startup (default: /)
   --allow-exec                              Explicitly permit executing project build/start scripts
   --no-exec                                 Strictly forbid executing any child processes
@@ -144,7 +145,7 @@ export async function runCli(argv: string[], io: CliIo = defaultIo): Promise<num
   } else if (command === 'fix') {
     booleanFlags.add('dry-run').add('yes');
   } else if (command === 'verify') {
-    valueFlags.add('health-path');
+    valueFlags.add('health-path').add('service');
     booleanFlags.add('build').add('startup').add('no-exec').add('allow-exec');
   }
 
@@ -274,6 +275,7 @@ export async function runCli(argv: string[], io: CliIo = defaultIo): Promise<num
   if (command === 'verify') {
     const res = await executeVerifyCommand({
       targetDir: positional[0] ?? '.',
+      service: typeof flags.service === 'string' ? flags.service : undefined,
       platform: platformFlag,
       build: Boolean(flags.build),
       startup: Boolean(flags.startup),

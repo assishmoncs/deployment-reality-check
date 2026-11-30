@@ -59,6 +59,10 @@ drc fix ./my-app --platform railway --yes
 
 ## `drc verify [path]`
 
+Use `--service <name|directory>` to verify one package in a monorepo. For example, `drc verify . --service apps/api --build --startup --allow-exec` runs both scripts in `apps/api`. The selector accepts a directory relative to the target workspace or a unique package name. A matching directory takes precedence. Use `--service .` to select the root package.
+
+Service verification reads the selected package’s source, deployment configuration, and environment templates. Nested packages are checked separately when selected. The service’s package manager declaration or lockfile takes precedence over the workspace root’s package manager.
+
 Re-runs static analysis and configuration validation, and optionally performs opt-in production build (`--build`) or controlled startup health checks (`--startup`). Verification passes when every requested check passes. The startup probe expects an HTTP 2xx or 3xx response. It defaults to `GET /`, and `--health-path /health` selects a different local endpoint. Build and startup commands use the target root’s declared package manager, then its lockfile, with npm as the fallback. Use `--no-exec` on its own for static verification.
 
 ```bash
