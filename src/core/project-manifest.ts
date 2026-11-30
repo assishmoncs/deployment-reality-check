@@ -1,5 +1,18 @@
 import { PlatformId } from './finding';
 
+export interface SkippedFile {
+  file: string;
+  reason: string;
+  code?: string;
+}
+
+export interface SourceRange {
+  start: number;
+  end: number;
+  text: string;
+  sourceHash: string;
+}
+
 export type FrameworkType = 'nextjs' | 'react-vite' | 'express' | 'unknown';
 export type PackageManagerType = 'npm' | 'yarn' | 'pnpm' | 'bun' | 'unknown';
 
@@ -16,6 +29,7 @@ export interface ServicePackageInfo {
 }
 
 export interface EnvVarUsageFact {
+  range?: SourceRange;
   name: string;
   source?: 'process.env' | 'import.meta.env';
   file: string;
@@ -27,6 +41,7 @@ export interface EnvVarUsageFact {
 }
 
 export interface LocalhostUsageFact {
+  range?: SourceRange;
   urlOrHost: string;
   file: string;
   line: number;
@@ -74,6 +89,7 @@ export interface FileUploadFact {
   column: number;
   library: string;
   destinationPath?: string;
+  literalDestination?: string;
   isTempDir: boolean;
   isTestFile: boolean;
 }
@@ -104,6 +120,8 @@ export interface DatabaseMigrationFact {
 }
 
 export interface DeploymentConfigFacts {
+  renderServices?: RenderService[];
+  renderBlueprint?: string;
   vercelJsonPath?: string;
   vercelJsonRaw?: Record<string, unknown>;
   vercelJsonParseError?: string;
@@ -121,6 +139,16 @@ export interface DeploymentConfigFacts {
   viteConfigPath?: string;
   viteConfigContent?: string;
   pnpmWorkspacePackages?: string[];
+}
+
+export interface RenderService {
+  name: string;
+  rootDir: string;
+  sourceRoot: string;
+  buildCommand?: string;
+  startCommand?: string;
+  mountPath?: string;
+  port?: number;
 }
 
 export interface EnvFilesFacts {
@@ -141,7 +169,8 @@ export interface ProjectManifest {
   services: ServicePackageInfo[];
   inferredPlatforms: PlatformId[];
   filesScanned: string[];
-  skippedFiles: Array<{ file: string; reason: string }>;
+  skippedFiles: SkippedFile[];
+  servicePath?: string;
   envFacts: EnvFilesFacts;
   envUsages: EnvVarUsageFact[];
   localhostUsages: LocalhostUsageFact[];

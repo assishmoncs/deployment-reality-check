@@ -3,8 +3,11 @@ import * as path from 'path';
 import { PlatformId } from '../core/finding';
 import { RuleEngine } from '../core/rule-engine';
 import { getAllRules } from '../core/rule-registry';
-import { discoverProject } from '../discovery';
-import { applyPatchSafely, PatchApplicationResult } from '../remediation/patch-applier';
+import { resolveProjectScope } from '../discovery';
+import { ProjectManifest } from '../core/project-manifest';
+import { workspaceFile } from '../reporting/coverage';
+import { applyApprovedPatches, PatchApplicationResult } from '../remediation/patch-applier';
+import { ProposedPatch } from '../remediation/fix-plan';
 import { generateFixPlan } from '../remediation/patch-generator';
 import { redactSecrets } from '../utils/redactor';
 import { TerminalStyler } from '../utils/logger';
@@ -18,6 +21,7 @@ import {
 
 export interface FixCommandOptions {
   targetDir: string;
+  service?: string;
   platform?: string;
   dryRun?: boolean;
   yes?: boolean;
@@ -47,9 +51,12 @@ export async function executeFixCommand(options: FixCommandOptions): Promise<Fix
     };
   }
 
-  const manifest = discoverProject(resolvedPath);
+  let manifest: ProjectManifest;
+  let discover: () => ProjectManifest;
   let platform: PlatformId | null;
   try {
+    discover = resolveProjectScope(resolvedPath, options.service);
+    manifest = discover();
     platform = resolveTargetPlatform({
       explicitPlatform: options.platform,
       inferredPlatforms: manifest.inferredPlatforms,
@@ -85,6 +92,7 @@ export async function executeFixCommand(options: FixCommandOptions): Promise<Fix
   const lines: string[] = [];
   lines.push(s.bold('Deployment Reality Check — Remediation Engine'));
   lines.push(`Target: ${options.targetDir || '.'} (${platform})`);
+  if (manifest.servicePath !== undefined) lines.push('Service: ' + manifest.servicePath);
   lines.push('');
 
   if (fixPlan.patches.length === 0 && fixPlan.manualSteps.length === 0) {
@@ -97,14 +105,14 @@ export async function executeFixCommand(options: FixCommandOptions): Promise<Fix
     };
   }
 
-  const appliedResults: PatchApplicationResult[] = [];
+  const approvedPatches: ProposedPatch[] = [];
   const prompter = options.promptAdapter ?? new TerminalPromptAdapter();
   const interactive = isInteractiveTerminal(options.nonInteractive);
 
   for (const patch of fixPlan.patches) {
     const preview = [
       s.bold(`Proposed Fix [${patch.ruleId}] (${patch.safety}): ${redactSecrets(patch.title)}`),
-      `File: ${patch.targetFile}`,
+      `File: ${workspaceFile(manifest.servicePath, patch.targetFile)}`,
       s.dim('--- Diff Preview ---'),
       patch.unifiedDiff.trim(),
       s.dim('--------------------'),
@@ -141,14 +149,20 @@ export async function executeFixCommand(options: FixCommandOptions): Promise<Fix
       continue;
     }
 
-    const res = applyPatchSafely(resolvedPath, patch);
-    appliedResults.push(res);
+    approvedPatches.push(patch);
+  }
+
+  const appliedResults = applyApprovedPatches(manifest.rootDir, approvedPatches);
+  for (const res of appliedResults) {
+    const file = workspaceFile(manifest.servicePath, res.targetFile);
     if (res.status === 'applied') {
-      lines.push(s.green(`✓ Applied fix to ${patch.targetFile}`));
+      lines.push(s.green(`✓ Applied fix to ${file}`));
     } else if (res.status === 'skipped-already-applied') {
-      lines.push(s.blue(`ℹ Skipped ${patch.targetFile}: ${res.reason ?? 'already applied'}`));
+      lines.push(s.blue(`ℹ Skipped ${file}: ${res.reason ?? 'already applied'}`));
     } else {
-      lines.push(s.red(`✗ Failed to apply patch to ${patch.targetFile}: ${res.reason ?? 'error'}`));
+      lines.push(
+        s.red(`✗ Failed to apply patch to ${file}: ${redactSecrets(res.reason ?? 'error')}`),
+      );
     }
     lines.push('');
   }
@@ -167,7 +181,7 @@ export async function executeFixCommand(options: FixCommandOptions): Promise<Fix
   }
 
   // Re-scan project after applying fixes
-  const updatedManifest = discoverProject(resolvedPath);
+  const updatedManifest = options.dryRun ? manifest : discover();
   const remainingFindings = engine.evaluateProject(updatedManifest, platform);
 
   if (!options.dryRun) {

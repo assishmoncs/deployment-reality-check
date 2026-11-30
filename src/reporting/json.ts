@@ -2,6 +2,8 @@ import { Finding, PlatformId } from '../core/finding';
 import { ProjectManifest } from '../core/project-manifest';
 import { getProjectParseErrors } from '../discovery';
 import { redactSecrets } from '../utils/redactor';
+import { describeScanCoverage, ScanCoverage, workspaceFile } from './coverage';
+import { BaselineSummary } from './baseline';
 
 export interface JsonScanReport {
   schemaVersion: '1.0.0';
@@ -10,6 +12,9 @@ export interface JsonScanReport {
   platform: PlatformId;
   framework: string;
   isMonorepo: boolean;
+  service?: string;
+  coverage: ScanCoverage;
+  baseline?: BaselineSummary;
   summary: {
     critical: number;
     warning: number;
@@ -29,6 +34,7 @@ export function buildJsonScanReport(params: {
   manifest: ProjectManifest;
   findings: Finding[];
   passedChecksCount: number;
+  baseline?: BaselineSummary;
 }): JsonScanReport {
   const sanitizedFindings: Finding[] = params.findings.map((f) => ({
     ...f,
@@ -39,7 +45,7 @@ export function buildJsonScanReport(params: {
 
   const parseErrors = getProjectParseErrors(params.manifest, params.platform).map(
     ({ file, error }) => ({
-      file,
+      file: workspaceFile(params.manifest.servicePath, file),
       error: redactSecrets(error),
     }),
   );
@@ -48,6 +54,7 @@ export function buildJsonScanReport(params: {
   const warning = sanitizedFindings.filter((f) => f.severity === 'warning').length;
   const info = sanitizedFindings.filter((f) => f.severity === 'info').length;
   const autofixableCount = sanitizedFindings.filter((f) => f.fix.eligible).length;
+  const coverage = describeScanCoverage(params.manifest, params.platform);
 
   return {
     schemaVersion: '1.0.0',
@@ -56,11 +63,14 @@ export function buildJsonScanReport(params: {
     platform: params.platform,
     framework: params.manifest.primaryFramework,
     isMonorepo: params.manifest.isMonorepo,
+    service: params.manifest.servicePath,
+    coverage,
+    baseline: params.baseline,
     summary: {
       critical,
       warning,
       info,
-      passed: params.passedChecksCount,
+      passed: coverage.partial ? 0 : params.passedChecksCount,
       totalFindings: sanitizedFindings.length,
       autofixableCount,
     },
@@ -76,6 +86,7 @@ export function renderJsonScanReport(params: {
   manifest: ProjectManifest;
   findings: Finding[];
   passedChecksCount: number;
+  baseline?: BaselineSummary;
 }): string {
   const report = buildJsonScanReport(params);
   return JSON.stringify(report, null, 2);

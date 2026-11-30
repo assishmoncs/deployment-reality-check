@@ -1,5 +1,6 @@
 import * as crypto from 'crypto';
 import { FixSafetyLevel } from '../core/finding';
+import { SourceRange } from '../core/project-manifest';
 
 export interface ProposedPatch {
   id: string;
@@ -12,6 +13,7 @@ export interface ProposedPatch {
   originalSha256: string;
   proposedContent: string;
   unifiedDiff: string;
+  edit?: SourceRange & { replacement: string };
 }
 
 export interface GuidedManualStep {

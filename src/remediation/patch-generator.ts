@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { Finding } from '../core/finding';
-import { ProjectManifest } from '../core/project-manifest';
+import { ProjectManifest, SourceRange } from '../core/project-manifest';
 import { assertSafeProjectPath, readTextFileSafe } from '../utils/fs-safe';
 import { generateSafeEnvPlaceholder, redactSecrets } from '../utils/redactor';
 import { computeContentSha256, FixPlan, GuidedManualStep, ProposedPatch } from './fix-plan';
@@ -10,22 +10,19 @@ import { renderEnvExampleTemplate } from './templates/config-templates';
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const Diff = require('diff');
 
-function replaceOnTargetLine(
-  content: string,
-  targetLine: number | undefined,
-  matcher: RegExp,
-  replacer: (match: string) => string,
-): string {
-  if (!targetLine || targetLine < 1) {
-    return content.replace(matcher, replacer);
-  }
-  const lines = content.split('\n');
-  const idx = targetLine - 1;
-  if (idx >= 0 && idx < lines.length && matcher.test(lines[idx]!)) {
-    lines[idx] = lines[idx]!.replace(matcher, replacer);
-    return lines.join('\n');
-  }
-  return content;
+function matchesLocation(item: { file: string; line: number; column: number }, finding: Finding) {
+  return item.file === finding.file && item.line === finding.line && item.column === finding.column;
+}
+
+function manualStep(finding: Finding): GuidedManualStep {
+  return {
+    ruleId: finding.ruleId,
+    title: finding.title,
+    file: finding.file,
+    line: finding.line,
+    instructions: finding.suggestedFix,
+    docsUrl: finding.docsUrl,
+  };
 }
 
 function nodeStartCommand(entry: string): string {
@@ -90,16 +87,36 @@ export function generateFixPlan(manifest: ProjectManifest, findings: Finding[]):
     return state;
   }
 
+  function addSourcePatch(finding: Finding, file: string, range: SourceRange, replacement: string) {
+    const { original, isNew } = getFileState(file);
+    const originalSha256 = computeContentSha256(original);
+    if (
+      originalSha256 !== range.sourceHash ||
+      original.slice(range.start, range.end) !== range.text
+    ) {
+      manualSteps.push(manualStep(finding));
+      return;
+    }
+    const proposedContent =
+      original.slice(0, range.start) + replacement + original.slice(range.end);
+    patches.push({
+      id: `patch-${finding.ruleId}-${file}-${range.start}`,
+      ruleId: finding.ruleId,
+      title: finding.fix.description,
+      targetFile: file,
+      safety: finding.fix.safety,
+      isNewFile: isNew,
+      originalContent: original,
+      originalSha256,
+      proposedContent,
+      unifiedDiff: createUnifiedDiff(file, original, proposedContent),
+      edit: { ...range, replacement },
+    });
+  }
+
   for (const finding of findings) {
     if (!finding.fix.eligible) {
-      manualSteps.push({
-        ruleId: finding.ruleId,
-        title: finding.title,
-        file: finding.file,
-        line: finding.line,
-        instructions: finding.suggestedFix,
-        docsUrl: finding.docsUrl,
-      });
+      manualSteps.push(manualStep(finding));
       continue;
     }
 
@@ -263,53 +280,27 @@ export function generateFixPlan(manifest: ProjectManifest, findings: Finding[]):
       continue;
     }
 
-    // 3. DRC002: Replace hardcoded localhost URL with env fallback
+    // 3. DRC002: Replace only the selected localhost expression.
     if (finding.ruleId === 'DRC002' && finding.file) {
-      const state = getFileState(finding.file);
-      const usage = manifest.localhostUsages.find(
-        (u) => u.file === finding.file && u.line === finding.line,
-      );
-      if (usage) {
+      const usage = manifest.localhostUsages.find((item) => matchesLocation(item, finding));
+      if (usage?.range) {
         const envExpr =
           manifest.primaryFramework === 'nextjs' && usage.isClientFile
             ? 'process.env.NEXT_PUBLIC_API_URL'
             : manifest.primaryFramework === 'react-vite' && usage.isClientFile
               ? 'import.meta.env.VITE_API_URL'
               : 'process.env.API_BASE_URL';
-
-        const escapedUrl = usage.urlOrHost.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        const pattern = new RegExp(`(['"\`])${escapedUrl}\\1`);
-        if (
-          pattern.test(state.current) &&
-          !state.current.includes(`${envExpr} || '${usage.urlOrHost}'`)
-        ) {
-          const prevContent = state.current;
-          const updated = replaceOnTargetLine(
-            state.current,
-            finding.line,
-            pattern,
-            (literal) => `(${envExpr} || ${literal})`,
-          );
-          if (updated !== prevContent) {
-            state.current = updated;
-            patches.push({
-              id: `patch-${finding.ruleId}-${finding.file}-${finding.line ?? 1}`,
-              ruleId: finding.ruleId,
-              title: finding.fix.description,
-              targetFile: finding.file,
-              safety: finding.fix.safety,
-              isNewFile: state.isNew,
-              originalContent: prevContent,
-              originalSha256: computeContentSha256(prevContent),
-              proposedContent: updated,
-              unifiedDiff: createUnifiedDiff(finding.file, prevContent, updated),
-            });
-          }
-        }
+        addSourcePatch(
+          finding,
+          finding.file,
+          usage.range,
+          '(' + envExpr + ' || ' + usage.range.text + ')',
+        );
+      } else {
+        manualSteps.push(manualStep(finding));
       }
       continue;
     }
-
     // 4. DRC005: Fix hardcoded port or loopback host binding in listen()
     if (finding.ruleId === 'DRC005' && finding.file) {
       const state = getFileState(finding.file);
@@ -358,53 +349,25 @@ export function generateFixPlan(manifest: ProjectManifest, findings: Finding[]):
       continue;
     }
 
-    // 5. DRC007: Prefix client environment variable with NEXT_PUBLIC_ or VITE_
+    // 5. DRC007: Change only the selected environment access.
     if (finding.ruleId === 'DRC007' && finding.file) {
-      const state = getFileState(finding.file);
-      const usage = manifest.envUsages.find(
-        (u) => u.file === finding.file && u.line === finding.line && u.column === finding.column,
-      );
-      if (usage) {
+      const usage = manifest.envUsages.find((item) => matchesLocation(item, finding));
+      if (usage?.range) {
         const isVite =
           manifest.primaryFramework === 'react-vite' ||
           manifest.services.some(
-            (s) =>
-              s.framework === 'react-vite' &&
-              (s.relativePath === '.' || usage.file.startsWith(`${s.relativePath}/`)),
+            (service) =>
+              service.framework === 'react-vite' &&
+              (service.relativePath === '.' || usage.file.startsWith(service.relativePath + '/')),
           );
         const cleanBase = usage.name.replace(/^(REACT_APP_|NEXT_PUBLIC_|VITE_)/, '');
-        const newVar = isVite ? `VITE_${cleanBase}` : `NEXT_PUBLIC_${cleanBase}`;
-        const prevContent = state.current;
-        const source = usage.source
-          ? usage.source.replace(/\./g, '\\.')
-          : '(?:process\\.env|import\\.meta\\.env)';
-        const name = usage.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        const updated = replaceOnTargetLine(
-          prevContent,
-          finding.line,
-          new RegExp(`\\b${source}\\.${name}(?![\\p{ID_Continue}$])`, 'u'),
-          () => (isVite ? `import.meta.env.${newVar}` : `process.env.${newVar}`),
-        );
-
-        if (updated !== prevContent) {
-          state.current = updated;
-          patches.push({
-            id: `patch-${finding.ruleId}-${finding.file}-${usage.line}-${usage.column}`,
-            ruleId: finding.ruleId,
-            title: finding.fix.description,
-            targetFile: finding.file,
-            safety: finding.fix.safety,
-            isNewFile: state.isNew,
-            originalContent: prevContent,
-            originalSha256: computeContentSha256(prevContent),
-            proposedContent: updated,
-            unifiedDiff: createUnifiedDiff(finding.file, prevContent, updated),
-          });
-        }
+        const replacement = isVite ? 'import.meta.env.VITE_' : 'process.env.NEXT_PUBLIC_';
+        addSourcePatch(finding, finding.file, usage.range, replacement + cleanBase);
+      } else {
+        manualSteps.push(manualStep(finding));
       }
       continue;
     }
-
     // 6. DRC008: Update hardcoded localhost CORS origin
     if (finding.ruleId === 'DRC008' && finding.file) {
       const state = getFileState(finding.file);

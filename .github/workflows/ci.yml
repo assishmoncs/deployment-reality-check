@@ -55,6 +55,9 @@ jobs:
       - name: Validate npm package contents
         run: npm pack --dry-run
 
+      - name: Test the installed npm tarball
+        run: npm run test:package
+
       - name: Smoke test CLI executable
         run: |
           node ./bin/run.js --version

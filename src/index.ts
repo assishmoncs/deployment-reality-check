@@ -6,6 +6,7 @@ export * from './discovery';
 export * from './platforms/adapter';
 export * from './platforms/vercel';
 export * from './platforms/railway';
+export * from './platforms/render';
 export * from './remediation/fix-plan';
 export * from './remediation/patch-generator';
 export * from './remediation/patch-applier';

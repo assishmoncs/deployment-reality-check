@@ -1,5 +1,6 @@
 import { Finding } from '../../core/finding';
 import { DeploymentRule, RuleEvaluationContext } from '../../core/rule-engine';
+import { evaluateRenderStorage } from '../../platforms/render';
 
 export const drc003SqlitePersistenceRule: DeploymentRule = {
   definition: {
@@ -8,7 +9,7 @@ export const drc003SqlitePersistenceRule: DeploymentRule = {
     category: 'persistence',
     defaultSeverity: 'critical',
     defaultConfidence: 'high',
-    platforms: ['vercel', 'railway'],
+    platforms: ['vercel', 'railway', 'render'],
     autofixEligible: false,
     fixSafety: 'manual-guided',
     summary: 'Application uses a file-based SQLite database on an ephemeral filesystem.',
@@ -23,18 +24,21 @@ export const drc003SqlitePersistenceRule: DeploymentRule = {
     howToResolve:
       'Migrate persistent data to a managed cloud database (PostgreSQL, Neon, Supabase, Turso/libSQL) or attach a persistent Railway Volume (RAILWAY_VOLUME_MOUNT_PATH) for single-instance services.',
     PlatformNotes: {
+      render: 'Keep SQLite data under the configured disk mount or use a managed database.',
       vercel:
         'Vercel Functions cannot persist local SQLite files across invocations. Use Vercel Postgres / Neon, Supabase, or Turso (HTTP-based SQLite).',
       railway:
         'Either provision a Railway PostgreSQL service or attach a persistent Railway Volume to the container path where the SQLite file is stored.',
     },
     docsUrls: {
+      render: 'https://render.com/docs/disks',
       vercel: 'https://vercel.com/docs/storage',
       railway: 'https://docs.railway.com/databases/reference',
     },
   },
 
   evaluate(ctx: RuleEvaluationContext): Finding[] {
+    if (ctx.platform === 'render') return evaluateRenderStorage(ctx, this.definition);
     const { manifest, platform, adapter } = ctx;
     const nonTestUsages = manifest.sqliteUsages.filter((u) => !u.isTestFile && !u.isInMemory);
     if (nonTestUsages.length === 0) return [];

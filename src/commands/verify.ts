@@ -98,8 +98,8 @@ export async function executeVerifyCommand(
 
   const lines: string[] = [];
   lines.push(s.bold('Deployment Reality Check — Verification Report'));
-  const target = options.service === undefined ? options.targetDir || '.' : manifest.rootDir;
-  lines.push(`Target: ${target} (${platform})`);
+  lines.push(`Target: ${options.targetDir || '.'} (${platform})`);
+  if (manifest.servicePath !== undefined) lines.push('Service: ' + manifest.servicePath);
   lines.push('');
 
   // 1. Static Analysis & Config Validation

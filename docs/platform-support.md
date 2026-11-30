@@ -22,3 +22,9 @@ DRC evaluates rules against a versioned **Platform Capability Registry** (`src/p
 - **Railway Deployments Reference**: https://docs.railway.com/deployments/reference
 - **Railway Variables Reference**: https://docs.railway.com/variables/reference
 - **Railway Databases & Volumes Reference**: https://docs.railway.com/databases/reference
+
+## Render Node web services in beta
+
+Use `--platform render` or let DRC detect Node web services from a workspace-root `render.yaml` or `render.yml`. DRC maps each local service by `rootDir`, checks Blueprint build and start commands, and reports loopback binding, fixed-port risks, and SQLite or upload paths outside a confirmed disk mount. Findings identify the Blueprint service by name.
+
+An explicit Render scan without a local Blueprint prompts the operator to confirm dashboard configuration. Render findings include manual remediation. Optional `verify --build` and `--startup` run the package scripts through the existing execution opt-in. [Render Blueprint reference](https://render.com/docs/blueprint-spec) · [Render web services](https://render.com/docs/web-services) · [Render disk mounts](https://render.com/docs/disks)

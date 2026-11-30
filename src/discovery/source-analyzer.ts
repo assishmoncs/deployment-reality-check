@@ -1,4 +1,5 @@
 import * as path from 'path';
+import { createHash } from 'crypto';
 import {
   CorsUsageFact,
   DatabaseMigrationFact,
@@ -183,6 +184,7 @@ export function analyzeSourceFiles(
   rootDir: string,
   allFiles: string[],
   services: ServicePackageInfo[],
+  read = readTextFileSafe,
 ): SourceAnalysisResult {
   const envUsages: EnvVarUsageFact[] = [];
   const localhostUsages: LocalhostUsageFact[] = [];
@@ -259,7 +261,7 @@ export function analyzeSourceFiles(
   );
   if (prismaSchemaPath) {
     hasPrisma = true;
-    const schemaRead = readTextFileSafe(rootDir, prismaSchemaPath);
+    const schemaRead = read(rootDir, prismaSchemaPath);
     if (schemaRead.content) {
       const providerMatch = schemaRead.content.match(/provider\s*=\s*"([^"]+)"/);
       if (providerMatch && providerMatch[1] === 'sqlite') {
@@ -282,9 +284,19 @@ export function analyzeSourceFiles(
     const ext = path.posix.extname(file).toLowerCase();
     if (!SOURCE_EXTENSIONS.has(ext)) continue;
 
-    const readRes = readTextFileSafe(rootDir, file);
+    const readRes = read(rootDir, file);
     if (!readRes.content) continue;
     const code = readRes.content;
+    const sourceHash = createHash('sha256').update(code, 'utf8').digest('hex');
+    const rangeFor = (node: AstNode) =>
+      typeof node.start !== 'number' || typeof node.end !== 'number'
+        ? undefined
+        : {
+            start: node.start,
+            end: node.end,
+            text: code.slice(node.start, node.end),
+            sourceHash,
+          };
     const isTest = isTestFilePath(file);
     const serviceDir = services.reduce((closest, service) => {
       const relative = service.relativePath;
@@ -362,6 +374,7 @@ export function analyzeSourceFiles(
             parent.type === 'ConditionalExpression';
 
           envUsages.push({
+            range: rangeFor(node),
             name: varName,
             source: 'process.env',
             file,
@@ -391,6 +404,7 @@ export function analyzeSourceFiles(
             parent.type === 'ConditionalExpression';
 
           envUsages.push({
+            range: rangeFor(node),
             name: varName,
             source: 'import.meta.env',
             file,
@@ -435,6 +449,7 @@ export function analyzeSourceFiles(
           );
 
           localhostUsages.push({
+            range: rangeFor(p.node),
             urlOrHost: val,
             file,
             line: loc.line,
@@ -489,6 +504,7 @@ export function analyzeSourceFiles(
             p.parent.right === p.node;
 
           localhostUsages.push({
+            range: p.parent.type === 'TaggedTemplateExpression' ? undefined : rangeFor(p.node),
             urlOrHost: rawQuasis,
             file,
             line: loc.line,
@@ -620,6 +636,7 @@ export function analyzeSourceFiles(
         ) {
           const arg0 = callArgs[0];
           let destText = 'local-disk';
+          let literalDestination: string | undefined;
           if (arg0 && arg0.type === 'ObjectExpression') {
             for (const prop of arg0.properties ?? []) {
               if (
@@ -630,6 +647,10 @@ export function analyzeSourceFiles(
               ) {
                 const valNode = prop.value as AstNode;
                 destText = code.slice(valNode.start ?? 0, valNode.end ?? 0);
+                literalDestination =
+                  valNode.type === 'StringLiteral' && typeof valNode.value === 'string'
+                    ? valNode.value
+                    : undefined;
               }
             }
           }
@@ -641,6 +662,7 @@ export function analyzeSourceFiles(
               column: loc.column + 1,
               library: 'multer',
               destinationPath: destText,
+              literalDestination,
               isTempDir,
               isTestFile: isTest,
             });
@@ -663,6 +685,10 @@ export function analyzeSourceFiles(
               column: loc.column + 1,
               library: `fs.${node.callee.property.name}`,
               destinationPath: targetArg,
+              literalDestination:
+                firstArg.type === 'StringLiteral' && typeof firstArg.value === 'string'
+                  ? firstArg.value
+                  : undefined,
               isTempDir: /\/tmp|os\.tmpdir/.test(targetArg),
               isTestFile: isTest,
             });

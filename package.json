@@ -49,6 +49,7 @@
     "format:check": "node scripts/format.cjs --check",
     "test": "node scripts/test.cjs",
     "test:coverage": "node scripts/coverage.cjs",
+    "test:package": "node scripts/smoke-packed.cjs",
     "prepack": "npm run build"
   },
   "dependencies": {
